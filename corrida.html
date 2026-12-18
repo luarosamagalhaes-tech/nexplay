@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#080b13"><title>NEXPLAY: Turbo Tracks</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#080b13;color:#fff;font-family:system-ui,Arial,sans-serif;touch-action:none}
+#wrap{height:100%;display:flex;flex-direction:column;align-items:center;padding:8px;gap:7px}.top{width:min(100%,620px);display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px}.brand{font-weight:950;letter-spacing:1px}.brand span{color:#22d3ee}.stats{display:flex;gap:10px;color:#c8cee0}.stage{position:relative;width:min(100%,620px);flex:1;min-height:220px;max-height:690px;background:#15291e;border:2px solid #353c55;border-radius:15px;overflow:hidden}
+canvas{width:100%;height:100%;display:block}.overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center;padding:22px;background:#080b13d9}.overlay h1{font-size:clamp(26px,6vw,42px);margin:0 0 8px}.overlay p{color:#d0d5e6;max-width:390px;margin:5px 0 18px}.btn{border:0;border-radius:12px;padding:12px 22px;background:linear-gradient(90deg,#8b5cf6,#4f7cf6);color:white;font-weight:900;font-size:16px}.hint{font-size:12px;color:#9ea7bf;margin-top:12px}.controls{width:min(100%,620px);display:flex;align-items:center;justify-content:space-between;gap:12px;padding:2px 4px 7px}.arrows{display:flex;gap:10px}.ctrl{width:66px;height:56px;border:1px solid #515a78;border-radius:14px;background:#242a40;color:white;font-size:24px;font-weight:900;touch-action:none}.ctrl:active{background:#59428e}.boost{width:100px;height:56px;background:#15556a;border-color:#277c98;font-size:13px}.foot{font-size:11px;color:#8791aa;text-align:center}
+@media(min-width:700px){#wrap{padding:10px}.ctrl{width:74px;height:58px}}
+</style>
+</head>
+<body><div id="wrap">
+<div class="top"><div class="brand">NEX<span>PLAY</span> / TURBO TRACKS</div><div class="stats"><span id="level">Fase 1/5</span><span id="score">Pontos: 0</span></div></div>
+<div class="stage"><canvas id="game"></canvas><div class="overlay" id="overlay"><h1>🏁 TURBO TRACKS</h1><p>Desvie dos cones e carros, pegue as estrelas e complete cada pista. São 5 fases: a velocidade aumenta a cada etapa!</p><button class="btn" id="start">COMEÇAR CORRIDA</button><div class="hint">Computador: ← → ou A/D • Celular: use os botões abaixo</div></div></div>
+<div class="controls"><div class="arrows"><button class="ctrl" id="left" aria-label="Mover para esquerda">◀</button><button class="ctrl" id="right" aria-label="Mover para direita">▶</button></div><button class="ctrl boost" id="boost">TURBO ⚡</button></div>
+<div class="foot">Dica: evite os obstáculos e alcance a meta de pontos para avançar.</div>
+</div>
+<script>
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d'),overlay=document.getElementById('overlay'),startBtn=document.getElementById('start');
+let W=480,H=640,playerLane=1,objects=[],score=0,level=1,running=false,frame=0,speed=3.2,roadOffset=0,boosting=false,last=0,raf=0;
+const lanes=[.32,.5,.68];
+function resize(){const r=canvas.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);canvas.width=Math.round(r.width*d);canvas.height=Math.round(r.height*d);W=canvas.width;H=canvas.height;draw()}window.addEventListener('resize',resize);
+function road(){ctx.fillStyle='#17432e';ctx.fillRect(0,0,W,H);let rw=W*.64,x=(W-rw)/2;ctx.fillStyle='#303641';ctx.fillRect(x,0,rw,H);ctx.fillStyle='#424957';ctx.fillRect(x+rw*.035,0,rw*.025,H);ctx.fillRect(x+rw*.94,0,rw*.025,H);ctx.strokeStyle='#e4e7ee';ctx.lineWidth=Math.max(2,W*.006);ctx.setLineDash([H*.055,H*.045]);ctx.lineDashOffset=-roadOffset;for(let i=1;i<3;i++){ctx.beginPath();ctx.moveTo(x+rw*i/3,0);ctx.lineTo(x+rw*i/3,H);ctx.stroke()}ctx.setLineDash([]);for(let y=(roadOffset*1.7)%65-H*.04;y<H;y+=65){ctx.fillStyle='#f4f4f4';ctx.fillRect(x-rw*.045,y,rw*.025,H*.025);ctx.fillRect(x+rw*1.02,y,rw*.025,H*.025)}}
+function car(x,y,w,h,color,player=false){ctx.fillStyle='#11151c';ctx.fillRect(x-w*.52,y+h*.18,w*1.04,h*.72);ctx.fillStyle=color;ctx.beginPath();ctx.roundRect(x-w/2,y,w,h,h*.2);ctx.fill();ctx.fillStyle=player?'#b9f4ff':'#d5e5ee';ctx.fillRect(x-w*.31,y+h*.2,w*.62,h*.22);ctx.fillStyle='#111827';ctx.fillRect(x-w*.38,y+h*.62,w*.76,h*.15);ctx.fillStyle='#ffe58a';ctx.fillRect(x-w*.42,y+h*.04,w*.16,h*.07);ctx.fillRect(x+w*.26,y+h*.04,w*.16,h*.07)}
+function draw(){if(!W||!H)return;ctx.clearRect(0,0,W,H);road();let rw=W*.64,x=(W-rw)/2;objects.forEach(o=>{let ox=x+rw*lanes[o.lane];if(o.type==='star'){ctx.font=`${W*.07}px Arial`;ctx.textAlign='center';ctx.fillText('⭐',ox,o.y)}else if(o.type==='cone'){ctx.fillStyle='#ff8b35';ctx.beginPath();ctx.moveTo(ox,o.y);ctx.lineTo(ox-W*.035,o.y+H*.07);ctx.lineTo(ox+W*.035,o.y+H*.07);ctx.fill();ctx.fillStyle='white';ctx.fillRect(ox-W*.022,o.y+H*.045,W*.044,H*.009)}else car(ox,o.y,W*.095,H*.105,o.color||'#dc4968')});let px=x+rw*lanes[playerLane];car(px,H*.79,W*.105,H*.12,'#28c6e8',true);ctx.textAlign='left';ctx.fillStyle='#ffffffaa';ctx.font=`${Math.max(10,W*.025)}px system-ui`;ctx.fillText('NEXPLAY RACING',W*.04,H*.06)}
+function reset(){objects=[];score=0;frame=0;roadOffset=0;playerLane=1;speed=3+level*.65;document.getElementById('score').textContent='Pontos: 0';document.getElementById('level').textContent=`Fase ${level}/5`;draw()}
+function spawn(){let lane=Math.floor(Math.random()*3),type=Math.random()<.22?'star':(Math.random()<.5?'cone':'car');objects.push({lane,y:-H*.12,type,color:['#d94d63','#f2b84b','#8b6df0'][Math.floor(Math.random()*3)]})}
+function move(d){if(!running)return;playerLane=Math.max(0,Math.min(2,playerLane+d));}
+function update(t){if(!running)return;let dt=Math.min((t-last)/16.67||1,2);last=t;frame+=dt;roadOffset+=speed*dt*2.3;let v=speed*(boosting?1.65:1)*dt;if(frame%Math.max(22,65-level*7)<1)spawn();objects.forEach(o=>o.y+=v*H/360);objects=objects.filter(o=>o.y<H+H*.15);let rw=W*.64,x=(W-rw)/2,px=x+rw*lanes[playerLane],py=H*.79,pw=W*.105,ph=H*.12;
+for(let o of objects){let ox=x+rw*lanes[o.lane],hit=Math.abs(ox-px)<pw*.72&&o.y+H*.07>py&&o.y<py+ph*.72;if(hit&&o.type==='star'){o.y=H+100;score+=30;document.getElementById('score').textContent='Pontos: '+score}else if(hit&&o.type!=='star'){end(false);return}}
+score+=Math.floor(dt);document.getElementById('score').textContent='Pontos: '+score;draw();
+if(score>=level*450){if(level===5){end(true);return}else{level++;reset();overlay.style.display='flex';overlay.innerHTML=`<h1>🏆 Fase ${level-1} concluída!</h1><p>Você desbloqueou a Fase ${level}. A pista está mais rápida. Pronto para continuar?</p><button class="btn" id="next">PRÓXIMA FASE</button>`;document.getElementById('next').onclick=()=>{overlay.style.display='none';running=true;last=performance.now();raf=requestAnimationFrame(update)};running=false;return}}
+raf=requestAnimationFrame(update)}
+function end(win){running=false;overlay.style.display='flex';overlay.innerHTML=win?`<h1>🏆 CAMPEÃO!</h1><p>Você venceu as 5 fases do Turbo Tracks! Pontuação: ${score}</p><button class="btn" id="again">JOGAR NOVAMENTE</button>`:`<h1>💥 Fim de corrida!</h1><p>Você chegou à Fase ${level}. Pontuação: ${score}. Tente novamente e desvie dos obstáculos.</p><button class="btn" id="again">TENTAR DE NOVO</button>`;document.getElementById('again').onclick=()=>{level=1;reset();overlay.style.display='none';running=true;last=performance.now();raf=requestAnimationFrame(update)}}
+startBtn.onclick=()=>{level=1;reset();overlay.style.display='none';running=true;last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(update)};
+document.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','a','A','d','D'].includes(e.key)){e.preventDefault();if(e.key==='ArrowLeft'||e.key.toLowerCase()==='a')move(-1);else move(1)}if(e.key===' '&&running){boosting=true;e.preventDefault()}});
+document.addEventListener('keyup',e=>{if(e.key===' ')boosting=false});
+function bindHold(id,fn,release){let el=document.getElementById(id);el.addEventListener('pointerdown',e=>{e.preventDefault();el.setPointerCapture(e.pointerId);fn()});el.addEventListener('pointerup',e=>{e.preventDefault();release&&release()});el.addEventListener('pointercancel',()=>release&&release());}
+bindHold('left',()=>move(-1));bindHold('right',()=>move(1));bindHold('boost',()=>boosting=true,()=>boosting=false);
+resize();
+</script></body></html>
