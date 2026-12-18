@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#07090e">
+<title>NEXPLAY — Cidade Sem Voz</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#07090e;color:#f3f6fa;font-family:system-ui,Arial;touch-action:none}
+#game{position:fixed;inset:0;width:100%;height:100%;display:block}
+#hud{position:fixed;inset:0;pointer-events:none}.top{position:absolute;top:env(safe-area-inset-top,6px);left:0;right:0;display:flex;justify-content:space-between;gap:6px;padding:9px}
+.pill,button{background:#101923eF;color:white;border:1px solid #70e9ef77;border-radius:12px;padding:9px;font-weight:700}
+#stats,#actions{display:flex;gap:6px;flex-wrap:wrap}#actions{pointer-events:auto}
+#hint{position:absolute;top:17%;left:50%;transform:translateX(-50%);width:90%;text-align:center;font-size:13px;background:#081018d9;border:1px solid #ffffff30;border-radius:10px;padding:8px}
+#controls{position:absolute;bottom:calc(14px + env(safe-area-inset-bottom,0px));left:0;right:0;display:flex;justify-content:space-between;align-items:end;padding:0 16px;pointer-events:none}
+#pad{display:grid;grid-template-columns:56px 56px 56px;grid-template-rows:56px 56px;gap:5px;pointer-events:auto}
+#pad button{padding:0;font-size:23px;background:#101b27eF;touch-action:none;user-select:none}
+#pad .up{grid-column:2}#pad .left{grid-column:1;grid-row:2}#pad .down{grid-column:2;grid-row:2}#pad .right{grid-column:3;grid-row:2}
+#run{width:76px;height:76px;border-radius:50%;pointer-events:auto;background:#421c2aeF;border-color:#ff7184;touch-action:none;user-select:none}
+#overlay,#end{position:fixed;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:20px;background:radial-gradient(ellipse,#14202bf2,#030509fa)}
+.panel{width:min(540px,100%);padding:24px;border:1px solid #5de7ef77;border-radius:22px;background:linear-gradient(145deg,#111d2bf2,#080c13fa);box-shadow:0 20px 70px #000b}
+.logo{font-size:12px;letter-spacing:.25em;color:#5de7ef;font-weight:900}h1{font-size:clamp(34px,8vw,54px);line-height:.98;margin:14px 0}h1 span{color:#ff5267}p{color:#c0ccd4;line-height:1.45}.primary{width:100%;margin-top:10px;padding:15px;background:linear-gradient(90deg,#6a3be8,#287fe9);border:0;font-size:17px}.small{font-size:12px;color:#91a0ad}.hidden{display:none!important}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+ <div class="top">
+  <div id="stats"><div class="pill">🔑 Chaves: <b id="keys">0/3</b></div><div class="pill">❤️ Vida: <b id="life">3</b></div></div>
+  <div id="actions"><button id="soundBtn">🔊 SOM</button><button id="fullBtn">⛶ TELA CHEIA</button></div>
+ </div>
+ <div id="hint">Encontre 3 chaves e fuja da criatura!</div>
+ <div id="controls">
+  <div id="pad">
+   <button class="up" data-key="up">▲</button><button class="left" data-key="left">◀</button>
+   <button class="down" data-key="down">▼</button><button class="right" data-key="right">▶</button>
+  </div>
+  <button id="run">CORRER</button>
+ </div>
+</div>
+<div id="overlay"><div class="panel">
+ <div class="logo">NEXPLAY ORIGINAL • TERROR</div><h1>CIDADE <span>SEM VOZ</span></h1>
+ <p>Você acordou numa cidade abandonada. Encontre as três chaves, evite a criatura e alcance o portão de saída.</p>
+ <p class="small">Celular: segure as setas para andar e CORRER para acelerar. Computador: WASD ou setas; Shift para correr. O som começa quando você entra.</p>
+ <button class="primary" id="startBtn">ENTRAR NA CIDADE</button>
+</div></div>
+<div id="end" class="hidden"><div class="panel" style="text-align:center">
+ <div class="logo">NEXPLAY ORIGINAL</div><h1 id="endTitle">VOCÊ ESCAPOU!</h1><p id="endText"></p><button class="primary" id="againBtn">JOGAR NOVAMENTE</button>
+</div></div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+let W=innerWidth,H=innerHeight,D=1;
+function resize(){D=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=Math.round(W*D);canvas.height=Math.round(H*D);canvas.style.width=W+'px';canvas.style.height=H+'px';ctx.setTransform(D,0,0,D,0,0)}
+addEventListener('resize',resize);resize();
+const $=id=>document.getElementById(id);
+const world={w:1800,h:1300},keys={up:false,down:false,left:false,right:false,run:false};
+let player,monster,items,buildings,gate,keyCount=0,life=3,playing=false,last=0,audio=null,soundOn=true,steps=0;
+function reset(){
+ player={x:150,y:160,r:13,face:1};monster={x:1640,y:1120,r:18};
+ items=[{x:450,y:260},{x:1320,y:340},{x:930,y:1050}].map(v=>({...v,got:false}));
+ gate={x:1690,y:160};keyCount=0;life=3;steps=0;
+ buildings=[[300,80,180,200],[620,60,220,150],[1000,80,180,210],[1380,70,190,160],[70,420,200,160],[400,460,220,180],[800,410,190,190],[1160,450,220,170],[1530,420,190,210],[180,820,200,190],[530,820,180,170],[860,790,220,190],[1240,840,190,180],[1550,850,180,170],[350,1150,180,100],[1100,1150,190,100]].map(a=>({x:a[0],y:a[1],w:a[2],h:a[3]}));
+ updateHud();
+}
+function updateHud(){$('keys').textContent=keyCount+'/3';$('life').textContent=life;$('hint').textContent=keyCount===3?'Você tem as 3 chaves! Encontre a saída verde.':'Encontre '+(3-keyCount)+' chave(s) e fuja da criatura!'}
+function tone(freq=180,dur=.14,wave='sine',vol=.045){
+ if(!soundOn)return;
+ try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')audio.resume();
+ const osc=audio.createOscillator(),gain=audio.createGain();osc.type=wave;osc.frequency.setValueAtTime(freq,audio.currentTime);gain.gain.setValueAtTime(vol,audio.currentTime);gain.gain.exponentialRampToValueAtTime(.001,audio.currentTime+dur);osc.connect(gain);gain.connect(audio.destination);osc.start();osc.stop(audio.currentTime+dur);
+ }catch(e){}
+}
+function start(){reset();playing=true;$('overlay').classList.add('hidden');$('end').classList.add('hidden');tone(110,.32,'triangle');}
+$('startBtn').addEventListener('click',start);$('againBtn').addEventListener('click',start);
+$('soundBtn').addEventListener('click',()=>{soundOn=!soundOn;$('soundBtn').textContent=soundOn?'🔊 SOM':'🔇 MUDO';if(soundOn)tone(520,.12)});
+$('fullBtn').addEventListener('click',async()=>{try{if(!document.fullscreenElement)await document.documentElement.requestFullscreen();else await document.exitFullscreen()}catch(e){$('hint').textContent='Tela cheia não disponível neste navegador.'}});
+const keyMap={ArrowUp:'up',w:'up',W:'up',ArrowDown:'down',s:'down',S:'down',ArrowLeft:'left',a:'left',A:'left',ArrowRight:'right',d:'right',D:'right',Shift:'run'};
+addEventListener('keydown',e=>{const k=keyMap[e.key];if(k){keys[k]=true;e.preventDefault()}});
+addEventListener('keyup',e=>{const k=keyMap[e.key];if(k){keys[k]=false;e.preventDefault()}});
+function bindHold(el,key){
+ const down=e=>{e.preventDefault();keys[key]=true;try{el.setPointerCapture(e.pointerId)}catch(_){}};
+ const up=e=>{e.preventDefault();keys[key]=false};
+ el.addEventListener('pointerdown',down);['pointerup','pointercancel','lostpointercapture','pointerleave'].forEach(ev=>el.addEventListener(ev,up));
+ el.addEventListener('contextmenu',e=>e.preventDefault());
+}
+document.querySelectorAll('[data-key]').forEach(el=>bindHold(el,el.dataset.key));bindHold($('run'),'run');
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function collides(px,py,r,b){const qx=clamp(px,b.x,b.x+b.w),qy=clamp(py,b.y,b.y+b.h);return Math.hypot(px-qx,py-qy)<r}
+function move(obj,dx,dy){const nx=clamp(obj.x+dx,obj.r,world.w-obj.r),ny=clamp(obj.y+dy,obj.r,world.h-obj.r);if(!buildings.some(b=>collides(nx,obj.y,obj.r,b)))obj.x=nx;if(!buildings.some(b=>collides(obj.x,ny,obj.r,b)))obj.y=ny}
+function endGame(win){playing=false;$('endTitle').textContent=win?'VOCÊ ESCAPOU!':'A CIDADE TE ENGOLIU';$('endText').textContent=win?'Você encontrou as três chaves e escapou. Parabéns, sobrevivente!':'A criatura alcançou você. Tente novamente!';$('end').classList.remove('hidden');tone(win?520:55,.55,'sawtooth')}
+function update(dt){
+ if(!playing)return;
+ let dx=(keys.right?1:0)-(keys.left?1:0),dy=(keys.down?1:0)-(keys.up?1:0),len=Math.hypot(dx,dy)||1;
+ const speed=keys.run?235:150;if(dx)player.face=dx>0?1:-1;
+ move(player,dx/len*speed*dt,dy/len*speed*dt);if(dx||dy)steps+=dt;
+ const dist=Math.hypot(monster.x-player.x,monster.y-player.y),mx=player.x-monster.x,my=player.y-monster.y,ml=Math.hypot(mx,my)||1;
+ move(monster,mx/ml*(60+(dist<360?45:0))*dt,my/ml*(60+(dist<360?45:0))*dt);
+ if(dist<32){life--;player.x=clamp(player.x+mx/ml*55,20,world.w-20);player.y=clamp(player.y+my/ml*55,20,world.h-20);updateHud();tone(60,.22,'sawtooth');if(life<=0){endGame(false);return}}
+ items.forEach(it=>{if(!it.got&&Math.hypot(player.x-it.x,player.y-it.y)<27){it.got=true;keyCount++;updateHud();tone(700,.2,'triangle')}});
+ if(keyCount===3&&Math.hypot(player.x-gate.x,player.y-gate.y)<48)endGame(true);
+}
+function drawPerson(x,y,face=1){
+ // clear, visible human-shaped player with head, torso, legs and a small flashlight beam
+ ctx.save();ctx.translate(x,y);ctx.fillStyle='rgba(0,0,0,.5)';ctx.beginPath();ctx.ellipse(0,13,13,5,0,0,Math.PI*2);ctx.fill();
+ ctx.strokeStyle='#e9f7ff';ctx.lineWidth=4;ctx.lineCap='round';
+ ctx.beginPath();ctx.moveTo(-4,7);ctx.lineTo(-7,17);ctx.moveTo(4,7);ctx.lineTo(7,17);ctx.stroke();
+ ctx.fillStyle='#26d8e8';ctx.fillRect(-7,-3,14,14);
+ ctx.strokeStyle='#b9faff';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(-6,0);ctx.lineTo(-12,7);ctx.moveTo(6,0);ctx.lineTo(12,5);ctx.stroke();
+ ctx.fillStyle='#f1c9a5';ctx.beginPath();ctx.arc(0,-10,7,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#18232b';ctx.beginPath();ctx.arc(0,-13,7,Math.PI,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#fff';ctx.fillRect(face*5-1,-11,2,2);ctx.restore();
+}
+function draw(){
+ ctx.clearRect(0,0,W,H);const scale=Math.min(W/620,H/470),vw=W/scale,vh=H/scale,cx=clamp(player.x-vw/2,0,world.w-vw),cy=clamp(player.y-vh/2,0,world.h-vh);
+ ctx.save();ctx.scale(scale,scale);ctx.translate(-cx,-cy);
+ ctx.fillStyle='#18201f';ctx.fillRect(0,0,world.w,world.h);
+ ctx.strokeStyle='#303a3c';ctx.lineWidth=86;ctx.beginPath();[350,750].forEach(y=>{ctx.moveTo(0,y);ctx.lineTo(1800,y)});[590,1400].forEach(x=>{ctx.moveTo(x,0);ctx.lineTo(x,1300)});ctx.stroke();
+ ctx.strokeStyle='#777765';ctx.lineWidth=2;ctx.setLineDash([18,22]);ctx.beginPath();[350,750].forEach(y=>{ctx.moveTo(0,y);ctx.lineTo(1800,y)});[590,1400].forEach(x=>{ctx.moveTo(x,0);ctx.lineTo(x,1300)});ctx.stroke();ctx.setLineDash([]);
+ buildings.forEach(b=>{ctx.fillStyle='#080d12';ctx.fillRect(b.x+8,b.y+10,b.w,b.h);ctx.fillStyle='#39413d';ctx.fillRect(b.x,b.y,b.w,b.h);ctx.fillStyle='#111b20';for(let a=b.x+20;a<b.x+b.w-15;a+=38)for(let z=b.y+28;z<b.y+b.h-10;z+=42)ctx.fillRect(a,z,16,21)});
+ ctx.fillStyle=keyCount===3?'#26d99a':'#752b3c';ctx.fillRect(gate.x-20,gate.y-25,40,50);ctx.strokeStyle=keyCount===3?'#8affcf':'#ff6477';ctx.lineWidth=4;ctx.strokeRect(gate.x-20,gate.y-25,40,50);
+ ctx.fillStyle='#fff';ctx.font='bold 12px sans-serif';ctx.fillText('SAÍDA',gate.x-19,gate.y+42);
+ items.forEach(it=>{if(!it.got){ctx.fillStyle='#ffe27a';ctx.shadowColor='#ffd34f';ctx.shadowBlur=18;ctx.beginPath();ctx.arc(it.x,it.y,10,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;ctx.fillRect(it.x+5,it.y-2,17,5)}});
+ ctx.fillStyle='#09050a';ctx.shadowColor='#ff1d45';ctx.shadowBlur=24;ctx.beginPath();ctx.ellipse(monster.x,monster.y,18,25,0,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;ctx.fillStyle='#ff334d';ctx.fillRect(monster.x-9,monster.y-7,5,4);ctx.fillRect(monster.x+5,monster.y-7,5,4);
+ drawPerson(player.x,player.y,player.face);
+ ctx.restore();
+ // flashlight vignette; keep the player and nearby world visible
+ const px=(player.x-cx)*scale,py=(player.y-cy)*scale;
+ ctx.fillStyle='rgba(0,0,0,.76)';ctx.fillRect(0,0,W,H);ctx.globalCompositeOperation='destination-out';
+ const grad=ctx.createRadialGradient(px,py,18,px,py,Math.min(W,H)*.43);grad.addColorStop(0,'rgba(0,0,0,1)');grad.addColorStop(.62,'rgba(0,0,0,.75)');grad.addColorStop(1,'rgba(0,0,0,0)');
+ ctx.fillStyle=grad;ctx.beginPath();ctx.arc(px,py,Math.min(W,H)*.43,0,Math.PI*2);ctx.fill();ctx.globalCompositeOperation='source-over';
+}
+function loop(now){const dt=Math.min((now-last)/1000||0,.04);last=now;update(dt);draw();requestAnimationFrame(loop)}
+reset();requestAnimationFrame(loop);
+})();
+</script>
+</body></html>
